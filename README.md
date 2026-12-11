@@ -24,6 +24,16 @@
 
 ## 下载与安装
 
+用 Homebrew（[自用 tap](https://github.com/aoyamashou/homebrew-tap)）安装：
+
+```bash
+brew install --cask aoyamashou/tap/tridog
+```
+
+Homebrew 6 起第三方 tap 需要信任，用上面的完整名安装时只信任这一项（[Tap Trust](https://docs.brew.sh/Tap-Trust)）。应用为自签名、未公证，首次打开若被拦截，请到「系统设置 → 隐私与安全性」点「仍要打开」，之后按下面第 3 步授权。
+
+或手动安装：
+
 1. 从 [Releases](https://github.com/aoyamashou/TriDog/releases) 下载最新的 `TriDog-x.x.x.zip`，解压后把 `TriDog.app` 拖到「应用程序」文件夹。
 2. 首次打开：这是个人业余小项目，没有付费做苹果公证，双击时可能会被系统拦截。请右键点击 → 打开。
    如果仍然打不开（例如提示「已损坏」），在终端里运行下面的命令解除隔离，然后再打开：
