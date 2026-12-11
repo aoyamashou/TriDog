@@ -18,11 +18,9 @@ A tiny macOS menu bar app: **tap a modifier key to jump straight to a specific i
 
 Only a clean tap counts: press and release with nothing in between. ⌘C, ⌘-click and typing capitals with Shift never trigger a switch.
 
-## What's new in 0.8.0
+## 0.9.2: "switched to Chinese but still typing English" is fixed
 
-- **Hide the menu bar icon**: a new menu option removes the ♻ icon from the menu bar while TriDog keeps running in the background. Launch TriDog again to bring it back (see **Menu** below).
-- **Improved switching logic**: addresses "I switched to a Chinese input method but it still types English" (see **Known issue** below).
-- **Diagnostic log**: an optional log to help track down why an input method doesn't take effect.
+The menu bar shows the Chinese input method, yet you get English. TriDog 0.9.2 fixes this long-standing macOS problem: it now asks the focused app to switch itself instead of switching from the background. See **How it works** below.
 
 ## Install
 
@@ -42,7 +40,7 @@ Requires an Apple Silicon Mac running macOS 13 or later.
 
 Click the ♻ icon in the menu bar:
 
-- **Refocus after switching** (off by default): for the situation described under **Known issue** below. With this on, TriDog briefly takes focus for about 30 ms and hands it back, which forces the app to re-read the input method. The trade-off is a short focus flicker, and an open menu or popover may close. Floating-window apps such as Raycast and Tinycast will also close automatically.
+- **Refocus after switching** (off by default): only takes effect when TriDog falls back to the old switching method (see **How it works** below), so you normally don't need it. With this on, focus leaves the window for about 30 ms and comes back; open menus, popovers and floating windows such as Raycast or Tinycast may close.
 - **Launch at Login** (off by default): starts TriDog automatically when you log in. Move the app to Applications before turning this on. If macOS asks for approval, TriDog opens **System Settings → General → Login Items** for you.
 - **Hide Menu Bar Icon**: removes the icon from the menu bar while TriDog keeps running in the background. To bring it back, launch TriDog again (from Applications or Launchpad). A manual launch always shows the icon. When TriDog starts automatically at login it tries to stay hidden, but that depends on macOS identifying the launch as a login item and may not work every time. If the icon reappears after login, just choose Hide Menu Bar Icon again. To quit while the icon is hidden, end TriDog in Activity Monitor.
 - **Write Diagnostic Log** (off by default): records each switch to `~/Library/Logs/TriDog.log` (only input source IDs and the frontmost app's ID, never what you type). When on, the menu also shows **Mark: Input Just Went Wrong** and **Show Log in Finder**. Click the mark the moment a problem happens so it can be matched against the log.
@@ -52,15 +50,54 @@ Click the ♻ icon in the menu bar:
 
 Menu labels follow your system language (Chinese, Japanese, or English).
 
-## Known issue: still typing English after switching to a Chinese input method
+## How it works: why you got English, and the fix
 
-**Symptom**: the menu bar already shows the Chinese input method, but what you type is still English until you change focus.
+### The cause
 
-**Cause**: a long-standing macOS problem. After a background process (TriDog included) selects a Chinese, Japanese or Korean input method with `TISSelectInputSource`, the system's "current input source" has changed and the menu bar icon updates, but the focused app's input context (the activation of its `IMKInputController`) is not updated. The app keeps using ABC until focus changes and it re-reads the input method. This mostly happens in Chromium-based apps (Chrome, Electron apps and so on).
+The public API for switching is `TISSelectInputSource`. When a **background process without keyboard focus** (such as TriDog) calls it, macOS:
 
-**What TriDog does**: since 0.8.0 the switching logic handles this. If the target input method is already current, pressing the same key again makes TriDog switch to ABC and, about 30 ms later, back to the target, which re-activates the input method. In testing, this works with Qingg Wubi (清歌五笔). **Refocus after switching** remains available as a fallback.
+1. first commits the new input source system-wide (the menu bar icon changes at once),
+2. and only then tells the focused app.
 
-**When it can still happen**: Rime-based input methods (for example AIME) share the same layer of macOS glue, the IMK part that handles "being selected, being activated and establishing an input session with the focused app". The problem lives in that layer and TriDog cannot fully work around it from the outside, so it can still occur with Rime-based input methods. If it does, turn on **Write Diagnostic Log** and send the log to the input method's author.
+This races with InputMethodKit: a third-party input method's `IMKInputController` gets `activateServer:` and then `deactivateServer:` 1–4 ms later. The focused app is left with no active input method, so keys come out as English until focus changes.
+
+The input method can't repair this itself: once deactivated it receives no keys. We tried having an input method ignore the premature deactivation and it made no difference. The fix has to be on the **side that initiates the switch**.
+
+### The fix
+
+The system's Input menu doesn't have this problem because it asks the focused app to switch. TriDog takes the same route:
+
+1. find the process with keyboard focus using `CPSGetKeyFocusProcess` (not always the frontmost app, e.g. Spotlight-style panels);
+2. connect to its Text Services Manager port, `com.apple.tsm.portname`;
+3. send message ID `7` carrying the target input source, and wait for the reply (0.3 s at most).
+
+The app switches inside its own process, so there is no gap between "commit" and "notify", and focus never moves.
+
+```
+TISSelectInputSource  :  TriDog ──▶ system-wide commit ──▶ notify app ──▶ IME: activate → deactivate (1–4 ms) ✗
+TSM port (message 7)  :  TriDog ──▶ focused app ──▶ app switches ──▶ IME: activate ✓
+```
+
+### Measurements
+
+With a minimal logging-only input method on macOS 27.2, trials where typing right after the switch reached the input method:
+
+| App | `TISSelectInputSource` | TSM port |
+|---|---|---|
+| Chrome | 1/20 | 20/20 |
+| TextEdit | 2/20 | 20/20 |
+
+### Limits
+
+- It relies on **private macOS APIs** (looked up at run time with `dlsym`) that a future release may break. If they are missing or the request fails, TriDog falls back to `TISSelectInputSource`: no crash, but the problem may return.
+- Only switches made by TriDog benefit. Keyboard layouts such as ABC aren't affected and still use the public API.
+- In the fallback case the old workarounds still apply: press the same key again to re-activate, or turn on **Refocus after switching**.
+- To disable the new path: `defaults write io.github.aoyamashou.tridog useTSMPort -bool NO`
+
+See `selectViaTSMPort` in `Sources/main.swift`. The approach draws on the analysis in:
+
+- [laishulu/macism#35](https://github.com/laishulu/macism/pull/35)
+- [Hammerspoon/Hammerspoon2#610](https://github.com/Hammerspoon/Hammerspoon2/issues/610)
 
 ## Tip
 
