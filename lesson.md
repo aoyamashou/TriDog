@@ -22,3 +22,9 @@
 - 原因：测试脚本依赖 `services/api` 下的相对路径
 - 正确做法：先 `cd services/api` 再执行
 - 来源 Agent：Claude Code
+## [2026-12-11] 后台进程调用 TISSelectInputSource 切换中文输入法会失效
+- 类型：踩坑
+- 现象：菜单栏已切到第三方中文输入法，打字仍是英文
+- 原因：系统先全局确定新输入源、后通知前台应用，输入法 activate 后 1–3ms 即被 deactivate
+- 正确做法：向键盘焦点进程的 `com.apple.tsm.portname` 端口发消息 ID 7（见 `selectViaTSMPort`），失败再回退 TIS
+- 来源 Agent：Claude Code

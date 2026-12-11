@@ -34,6 +34,8 @@ let loggingKey = "loggingEnabled"
 let leftCommandTargetKey = "leftCommandTarget"
 /// F1〜F12 のカスタムキーマッピング設定
 let fKeyMappingsKey = "fKeyMappings"
+/// CJKV 入力メソッドを TSM ポート経由で切り替えるか。既定はオン（`defaults write <bundle> useTSMPort -bool NO` で無効化）
+let useTSMPortKey = "useTSMPort"
 
 // MARK: - F1〜F12 キーマッピング設定
 
@@ -200,6 +202,79 @@ func property<T>(_ source: TISInputSource, _ key: CFString) -> T? {
   return Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue() as? T
 }
 
+// MARK: - TSM ポート経由の切り替え（入力メニューと同じ経路）
+//
+// 背景から TISSelectInputSource を呼ぶと、新しい入力ソースを先にシステム全体へ確定し、その後で
+// 最前面アプリへ通知する。サードパーティ入力メソッドは activateServer の 1〜3ms 後に
+// deactivateServer を受け、メニューバーは切り替わったのに入力は英字のまま、になる。
+// 入力メニューと同じく、キーフォーカスを持つアプリの TSM ポート（com.apple.tsm.portname）へ
+// メッセージ ID 7 を送れば、先行確定が起きず安定する（探針実験: Chrome/TextEdit で 20/20）。
+// 私有シンボルは dlsym で実行時に解決し、欠けていれば呼び出し側が TISSelectInputSource に戻る。
+
+private let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+private func tsmSym<T>(_ name: String, _: T.Type) -> T? {
+  dlsym(rtldDefault, name).map { unsafeBitCast($0, to: T.self) }
+}
+private typealias KeyFocusFn = @convention(c) (
+  UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<DarwinBoolean>
+) -> Int32
+private typealias PSNToPIDFn = @convention(c) (
+  UnsafePointer<ProcessSerialNumber>, UnsafeMutablePointer<pid_t>
+) -> OSStatus
+private typealias RemotePortFn = @convention(c) (CFAllocator?, CFString, pid_t) -> Unmanaged<
+  CFMessagePort
+>?
+private typealias FlattenFn = @convention(c) (
+  TISInputSource, UnsafeMutablePointer<Unmanaged<AnyObject>?>
+) -> DarwinBoolean
+
+/// キー入力を受け取るプロセス（最前面アプリとは限らない）
+private func keyFocusPID() -> pid_t? {
+  guard let keyFocus = tsmSym("CPSGetKeyFocusProcess", KeyFocusFn.self),
+    let psnToPID = tsmSym("GetProcessPID", PSNToPIDFn.self)
+  else { return nil }
+  var psn = ProcessSerialNumber()
+  var ignored: DarwinBoolean = false
+  var pid: pid_t = -1
+  guard keyFocus(&psn, &ignored) == 0, psnToPID(&psn, &pid) == noErr, pid > 0 else { return nil }
+  return pid
+}
+
+/// キーフォーカスを持つアプリに、この入力ソースを選ぶよう依頼する。成功で true
+func selectViaTSMPort(_ source: TISInputSource) -> Bool {
+  guard let remotePort = tsmSym("CFMessagePortCreatePerProcessRemote", RemotePortFn.self),
+    let flatten = tsmSym("_CreateFlattenedInputSource", FlattenFn.self),
+    let pid = keyFocusPID(), pid != getpid()  // 自分自身への同期送信はタイムアウトまで固まる
+  else { return false }
+
+  var flatRef: Unmanaged<AnyObject>?
+  guard flatten(source, &flatRef).boolValue, let flat = flatRef?.takeRetainedValue() else {
+    return false
+  }
+  let request = ["tsmInputSourceSelectedInpSrcKey": flat] as CFDictionary
+  guard
+    let data = CFPropertyListCreateData(nil, request, .xmlFormat_v1_0, 0, nil)?.takeRetainedValue(),
+    let port = remotePort(nil, "com.apple.tsm.portname" as CFString, pid)?.takeRetainedValue()
+  else { return false }
+
+  // 同期送信。応答が返った時点でアプリ側の切り替えが終わっている。ハング対策で 0.3 秒に制限
+  var reply: Unmanaged<CFData>?
+  let status = CFMessagePortSendRequest(
+    port, 7, data, 0.3, 0.3, CFRunLoopMode.defaultMode.rawValue, &reply)
+  guard status == kCFMessagePortSuccess else { return false }
+  if let replyData = reply?.takeRetainedValue(),
+    let dict = CFPropertyListCreateWithData(nil, replyData, 0, nil, nil)?.takeRetainedValue()
+      as? [String: Any],
+    let error = dict["tsmInputModeReplyToServerErrorKey"] as? Int, error != 0
+  {
+    return false
+  }
+  return true
+}
+
+/// 直近の selectInputSource が TSM ポート経由で成功したか（成功時はフォーカス付け替え不要）
+var lastSelectUsedTSM = false
+
 /// id の入力ソースを選ぶ。既に選ばれていれば何もせず false
 func selectInputSource(_ id: String) -> Bool {
   let current = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
@@ -217,6 +292,16 @@ func selectInputSource(_ id: String) -> Bool {
   else {
     log("select \(id): no selectable source found")
     return false
+  }
+
+  lastSelectUsedTSM = false
+  if defaults.object(forKey: useTSMPortKey) as? Bool ?? true,
+    property(source, kTISPropertyInputSourceType) as String? != kTISTypeKeyboardLayout as String,
+    selectViaTSMPort(source)
+  {
+    lastSelectUsedTSM = true
+    log("select \(id): via TSM port from=\(describe(current)) now=\(currentSourceDescription())")
+    return true
   }
 
   let status = TISSelectInputSource(source)
@@ -254,7 +339,7 @@ func reactivate(_ id: String) {
   _ = selectInputSource(abcID)
   DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30)) {
     _ = selectInputSource(id)
-    if defaults.bool(forKey: refocusKey) { bounceFocus() }
+    if !lastSelectUsedTSM, defaults.bool(forKey: refocusKey) { bounceFocus() }
   }
 }
 
@@ -376,8 +461,8 @@ func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
       logSettled(expecting: target.id)
       guard target.cjkv else { return }
       if switched {
-        log("  path=switched")
-        if defaults.bool(forKey: refocusKey) { bounceFocus() }
+        log("  path=switched tsm=\(lastSelectUsedTSM)")
+        if !lastSelectUsedTSM, defaults.bool(forKey: refocusKey) { bounceFocus() }
       } else {
         // 既に目標の入力ソースになっている。システム上は切り替わっているのに
         // アプリ側が英字のまま（macOS の不具合）という状態から、もう一度押して復帰できるようにする
