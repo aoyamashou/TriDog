@@ -32,7 +32,7 @@
    xattr -dr com.apple.quarantine /Applications/TriDog.app
    ```
 
-3. 在「系统设置 → 隐私与安全性 → 输入监控」里允许 TriDog。
+3. 在「系统设置 → 隐私与安全性 → **辅助功能**」里允许 TriDog（首次启动会弹出提示）。没有这个权限，切换和按键映射都不会生效。如果菜单里的「权限检查…」显示「输入监控」未授权，也一并允许。
 
 运行要求：Apple Silicon Mac，macOS 13 或更新。
 
@@ -119,7 +119,7 @@ git clone https://github.com/aoyamashou/TriDog.git
 open build/TriDog.app
 ```
 
-`build.sh` 默认使用钥匙串里的 **Apple Development** 证书签名。使用固定证书的好处是：更新版本后，「输入监控」的授权不会失效，不用重新授权（如果用 ad hoc 签名，每次构建签名都会变）。想用别的证书，运行 `SIGN_IDENTITY="证书名称" ./build.sh`；找不到证书时会直接报错。
+`build.sh` 默认使用钥匙串里的 **Apple Development** 证书签名。使用固定证书的好处是：更新版本后，「辅助功能」和「输入监控」的授权不会失效，不用重新授权（如果用 ad hoc 签名，每次构建签名都会变）。想用别的证书，运行 `SIGN_IDENTITY="证书名称" ./build.sh`；找不到证书时会直接报错。
 
 日语和 ABC 的输入法 ID 写在 `Sources/main.swift` 顶部。图标由 `Scripts/make-icon.swift` 生成。
 
