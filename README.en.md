@@ -8,7 +8,7 @@
 
 A tiny macOS menu bar app: **tap a modifier key to jump straight to a specific input method**. Made for people who type in Chinese, Japanese and English and are tired of cycling with ⌃Space.
 
-> **Scope: this project is for US-layout keyboards only.** JIS (Japanese) keyboards already have dedicated 英数 / かな keys that switch input methods natively, so they don't need it.
+> **Scope:** modifier-tap switching is designed for US-layout keyboards. On JIS (Japanese) keyboards, the 英数 / かな keys next to the space bar can also be set to switch to any input method (since 0.10.0, see **Menu**).
 
 | Tap | Switches to |
 |---|---|
@@ -46,6 +46,7 @@ Click the ♻ icon in the menu bar:
 - **Write Diagnostic Log** (off by default): records each switch to `~/Library/Logs/TriDog.log` (only input source IDs and the frontmost app's ID, never what you type). When on, the menu also shows **Mark: Input Just Went Wrong** and **Show Log in Finder**. Click the mark the moment a problem happens so it can be matched against the log.
 - **Left ⌘ switches to**: choose from your enabled input methods. English keyboard layouts like ABC and Apple's Japanese input method are not listed.
 - **Key for English (ABC)**: Left ⇧ or Right ⇧.
+- **JIS 英数 Key Switches To / JIS かな Key Switches To**: choose **Don't Override (system default)**, ABC, Japanese, or any enabled input method. Combinations with ⌘⌃⌥⇧ are never taken over. On some external JIS keyboards (e.g. Logitech MX Mechanical in Mac mode), the カタカナ/ひらがな/ローマ字 key right of かな sends nothing, so it can't be used. Contributed by [@hakupao](https://github.com/hakupao).
 - **About / Quit**
 
 Menu labels follow your system language (Chinese, Japanese, or English).

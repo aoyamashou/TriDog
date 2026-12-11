@@ -113,6 +113,30 @@ var abcShift: CGKeyCode {
   defaults.integer(forKey: abcShiftKey) == Int(leftShift) ? leftShift : rightShift
 }
 
+// MARK: - JIS の 英数・かな キー
+
+let eisu = CGKeyCode(kVK_JIS_Eisu)
+let kana = CGKeyCode(kVK_JIS_Kana)
+
+func jisTargetKey(_ keyCode: CGKeyCode) -> String {
+  keyCode == eisu ? "eisuTarget" : "kanaTarget"
+}
+
+/// 英数・かな の切り替え先（UserDefaults のキャッシュ）。入っていないキーは接管せず、システムの動作に任せる。
+/// タップのコールバックは全キー入力で呼ばれるので、そこでは UserDefaults や TIS を読まずにこれだけを見る
+var jisTargets: [CGKeyCode: String] = [:]
+
+/// 保存値を読み直す。切り替え先の入力ソースが無くなっていたら接管しない（キーを飲み込んだまま何も起きない状態を避ける）
+func reloadJISTargets() {
+  var targets: [CGKeyCode: String] = [:]
+  for keyCode in [eisu, kana] {
+    if let id = defaults.string(forKey: jisTargetKey(keyCode)), isSelectable(id) {
+      targets[keyCode] = id
+    }
+  }
+  jisTargets = targets
+}
+
 /// 単体押しした修飾キーの切り替え先と、フォーカス付け替えの対象か
 func target(for keyCode: CGKeyCode) -> (id: String, cjkv: Bool)? {
   switch keyCode {
@@ -275,6 +299,13 @@ func selectViaTSMPort(_ source: TISInputSource) -> Bool {
 /// 直近の selectInputSource が TSM ポート経由で成功したか（成功時はフォーカス付け替え不要）
 var lastSelectUsedTSM = false
 
+/// id の入力ソースが有効で、選択できるか
+func isSelectable(_ id: String) -> Bool {
+  let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+  let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+  return list.contains { property($0, kTISPropertyInputSourceIsSelectCapable) as Bool? == true }
+}
+
 /// id の入力ソースを選ぶ。既に選ばれていれば何もせず false
 func selectInputSource(_ id: String) -> Bool {
   let current = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
@@ -403,6 +434,28 @@ func postSyntheticKey(_ combo: KeyCombo, keyDown: Bool) {
   event.post(tap: .cghidEventTap)
 }
 
+/// 切り替える。タップのコールバック中に TIS を呼ぶとタイムアウトしやすいので、次のループで呼ぶこと
+func switchInputSource(to id: String, cjkv: Bool, keyCode: CGKeyCode) {
+  log(
+    "key=\(keyCode) target=\(id) cjkv=\(cjkv) refocus=\(defaults.bool(forKey: refocusKey)) frontmost=\(frontmostDescription()) current=\(currentSourceDescription())"
+  )
+  let switched = selectInputSource(id)
+  logSettled(expecting: id)
+  guard cjkv else { return }
+  if switched {
+    log("  path=switched tsm=\(lastSelectUsedTSM)")
+    if !lastSelectUsedTSM, defaults.bool(forKey: refocusKey) { bounceFocus() }
+  } else {
+    // 既に目標の入力ソースになっている。システム上は切り替わっているのに
+    // アプリ側が英字のまま（macOS の不具合）という状態から、もう一度押して復帰できるようにする
+    log("  path=reactivate")
+    reactivate(id)
+  }
+}
+
+/// 飲み込んだ 英数・かな の keyDown。対応する keyUp も飲み込む
+var swallowedKeys = Set<CGKeyCode>()
+
 func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
   if event.getIntegerValueField(.eventSourceUserData) == syntheticEventTag {
     return Unmanaged.passUnretained(event)
@@ -412,12 +465,24 @@ func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
   case .tapDisabledByTimeout, .tapDisabledByUserInput:
     pressedKeyCode = nil
     activeRemappedKeys.removeAll()
+    swallowedKeys.removeAll()
     log("event tap disabled (\(type.rawValue)), re-enabling")
     if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
 
   case .keyDown:
     pressedKeyCode = nil
     let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+    // 英数・かな。⌘ などとの組み合わせはシステムやアプリのショートカットに任せる
+    if !isRecordingShortcut, let id = jisTargets[keyCode],
+      event.flags.intersection(relevantModifierMask).isEmpty
+    {
+      swallowedKeys.insert(keyCode)
+      // 押しっぱなしの自動リピートは飲み込むだけ
+      if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+        DispatchQueue.main.async { switchInputSource(to: id, cjkv: id != abcID, keyCode: keyCode) }
+      }
+      return nil
+    }
     guard !isRecordingShortcut, let fName = fKeyNameByCode[keyCode] else { break }
 
     let activeMods = event.flags.intersection(relevantModifierMask)
@@ -433,6 +498,7 @@ func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
 
   case .keyUp:
     let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+    if swallowedKeys.remove(keyCode) != nil { return nil }
     if let combo = activeRemappedKeys.removeValue(forKey: keyCode) {
       postSyntheticKey(combo, keyDown: false)
       return nil
@@ -453,23 +519,7 @@ func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
     pressedKeyCode = nil
     guard isTap, let target = target(for: keyCode) else { return Unmanaged.passUnretained(event) }
     // タップのコールバック中に TIS を呼ぶとタイムアウトしやすいので、次のループで行う
-    DispatchQueue.main.async {
-      log(
-        "key=\(keyCode) target=\(target.id) cjkv=\(target.cjkv) refocus=\(defaults.bool(forKey: refocusKey)) frontmost=\(frontmostDescription()) current=\(currentSourceDescription())"
-      )
-      let switched = selectInputSource(target.id)
-      logSettled(expecting: target.id)
-      guard target.cjkv else { return }
-      if switched {
-        log("  path=switched tsm=\(lastSelectUsedTSM)")
-        if !lastSelectUsedTSM, defaults.bool(forKey: refocusKey) { bounceFocus() }
-      } else {
-        // 既に目標の入力ソースになっている。システム上は切り替わっているのに
-        // アプリ側が英字のまま（macOS の不具合）という状態から、もう一度押して復帰できるようにする
-        log("  path=reactivate")
-        reactivate(target.id)
-      }
-    }
+    DispatchQueue.main.async { switchInputSource(to: target.id, cjkv: target.cjkv, keyCode: keyCode) }
 
   default:
     pressedKeyCode = nil
@@ -608,6 +658,32 @@ final class MenuHandler: NSObject, NSMenuDelegate {
     }
     menu.addItem(.separator())
 
+    // JIS キーボードの 英数・かな。既定は「接管しない」（システムの動作のまま）
+    reloadJISTargets()
+    var choices: [(id: String?, name: String)] = [
+      (nil, text(zh: "不接管（系统默认）", en: "Don't Override (system default)", ja: "変更しない（システムの既定）")),
+      (abcID, text(zh: "英文 (ABC)", en: "English (ABC)", ja: "英語 (ABC)")),
+    ]
+    if isSelectable(japaneseID) {
+      choices.append((japaneseID, text(zh: "日语", en: "Japanese", ja: "日本語")))
+    }
+    choices += methods.map { ($0.id, $0.name) }
+    let jisKeys = [
+      (eisu, text(zh: "JIS「英数」键切换到", en: "JIS 英数 Key Switches To", ja: "JIS「英数」キーの切り替え先")),
+      (kana, text(zh: "JIS「かな」键切换到", en: "JIS かな Key Switches To", ja: "JIS「かな」キーの切り替え先")),
+    ]
+    for (keyCode, header) in jisKeys {
+      addHeader(to: menu, header)
+      for choice in choices {
+        let item = addItem(
+          to: menu, choice.name, #selector(chooseJISTarget), on: jisTargets[keyCode] == choice.id,
+          indented: true)
+        item.tag = Int(keyCode)
+        item.representedObject = choice.id
+      }
+    }
+    menu.addItem(.separator())
+
     addItem(
       to: menu, text(zh: "关于 三语狗输入快切", en: "About TriDog", ja: "TriDog について"),
       #selector(showAbout), on: false)
@@ -728,6 +804,13 @@ final class MenuHandler: NSObject, NSMenuDelegate {
 
   @objc func chooseShift(_ sender: NSMenuItem) {
     defaults.set(sender.tag, forKey: abcShiftKey)
+  }
+
+  @objc func chooseJISTarget(_ sender: NSMenuItem) {
+    let keyCode = CGKeyCode(sender.tag)
+    defaults.set(sender.representedObject as? String, forKey: jisTargetKey(keyCode))
+    reloadJISTargets()
+    log("jis targets: \(jisTargets.map { "\($0.key)=\($0.value)" }.sorted())")
   }
 }
 
@@ -1235,6 +1318,15 @@ if defaults.bool(forKey: hideIconKey), launchedAsLoginItem {
   defaults.set(false, forKey: hideIconKey)
   statusItem.isVisible = true
 }
+
+reloadJISTargets()
+// 入力ソースの追加・削除に追従する（削除された入力ソースへの割り当てでキーを飲み込み続けないように）
+DistributedNotificationCenter.default().addObserver(
+  forName: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String), object: nil,
+  queue: .main
+) { _ in reloadJISTargets() }
+// ログイン直後は他社の入力メソッドがまだ登録されていないことがあるので、少し後にもう一度読む
+DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(60)) { reloadJISTargets() }
 
 if AXIsProcessTrusted() {
   watch()
