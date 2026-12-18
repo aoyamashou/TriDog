@@ -553,6 +553,42 @@ func watch() {
   CGEvent.tapEnable(tap: tap, enable: true)
 }
 
+// MARK: - 権限チェック（macOS 27.3+ 互換）
+
+/// macOS 27.3+ では「システムとアプリの保護のオーバーライド」がアプリ単位で許可できるため、
+/// AXIsProcessTrusted() だけでは一部アプリのみ許可された状態を区別できない。
+/// 27.3+ では全アプリ対象を明示してチェック・プロンプトし、それ以前は従来 API にフォールバックする。
+func isAllAppsAccessibilityTrusted(prompt: Bool = false) -> Bool {
+  var opts: [String: Any] = [:]
+  if prompt {
+    opts[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String] = true
+  }
+  if #available(macOS 27.3, *) {
+    opts[kAXTrustedCheckOptionTargetBundleIdentifier as String] =
+      kAXTrustedCheckTargetAllApplications
+  }
+  return AXIsProcessTrustedWithOptions(opts as CFDictionary)
+}
+
+func accessibilitySettingsURL() -> URL? {
+  if #available(macOS 27.3, *) {
+    return URL(
+      string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")
+  }
+  return URL(
+    string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+}
+
+func accessibilityPermissionTitle() -> String {
+  if #available(macOS 27.3, *) {
+    return text(
+      zh: "系统与 App 保护覆盖",
+      en: "System & App Protection Override",
+      ja: "システムとアプリの保護のオーバーライド")
+  }
+  return text(zh: "辅助功能 (Accessibility)", en: "Accessibility", ja: "アクセシビリティ")
+}
+
 // MARK: - メニュー
 
 /// メニューは開くたびに作り直す（入力ソースの追加・削除をその場で反映するため）。
@@ -563,16 +599,32 @@ final class MenuHandler: NSObject, NSMenuDelegate {
 
     // 事件監視が始まっていない（補助機能・入力監視の許可が無効）と、キーの切り替え・リマップは動かない
     if eventTap == nil {
-      addHeader(
-        to: menu,
-        text(
-          zh: "⚠️ 未获得「辅助功能」权限，按键功能暂未生效",
-          en: "⚠️ Accessibility not granted — key features are inactive",
-          ja: "⚠️ 「アクセシビリティ」が未許可のため、キー機能は無効です"))
-      addItem(
-        to: menu,
-        text(zh: "打开「辅助功能」设置…", en: "Open Accessibility Settings…", ja: "「アクセシビリティ」設定を開く…"),
-        #selector(openAccessibility), on: false)
+      if #available(macOS 27.3, *) {
+        addHeader(
+          to: menu,
+          text(
+            zh: "⚠️ 未获得「系统与 App 保护覆盖」（所有 App）权限，按键功能暂未生效",
+            en: "⚠️ System & App Protection Override (All Apps) not granted — key features are inactive",
+            ja: "⚠️ 「システムとアプリの保護のオーバーライド」（すべてのアプリ）が未許可のため、キー機能は無効です"))
+        addItem(
+          to: menu,
+          text(
+            zh: "打开「系统与 App 保护覆盖」设置…",
+            en: "Open System & App Protection Override…",
+            ja: "「システムとアプリの保護のオーバーライド」設定を開く…"),
+          #selector(openAccessibility), on: false)
+      } else {
+        addHeader(
+          to: menu,
+          text(
+            zh: "⚠️ 未获得「辅助功能」权限，按键功能暂未生效",
+            en: "⚠️ Accessibility not granted — key features are inactive",
+            ja: "⚠️ 「アクセシビリティ」が未許可のため、キー機能は無効です"))
+        addItem(
+          to: menu,
+          text(zh: "打开「辅助功能」设置…", en: "Open Accessibility Settings…", ja: "「アクセシビリティ」設定を開く…"),
+          #selector(openAccessibility), on: false)
+      }
       addItem(
         to: menu,
         text(zh: "打开「输入监控」设置…", en: "Open Input Monitoring Settings…", ja: "「入力監視」の設定を開く…"),
@@ -732,9 +784,7 @@ final class MenuHandler: NSObject, NSMenuDelegate {
   }
 
   @objc func openAccessibility() {
-    if let url = URL(
-      string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-    {
+    if let url = accessibilitySettingsURL() {
       NSWorkspace.shared.open(url)
     }
   }
@@ -1124,9 +1174,21 @@ final class PermissionWindowController: NSObject, NSWindowDelegate {
     intro.textColor = .secondaryLabelColor
     root.addArrangedSubview(intro)
 
+    let axDesc: String
+    if #available(macOS 27.3, *) {
+      axDesc = text(
+        zh: "需允许控制所有 App，用于拦截并发送 F1–F12 重映射按键",
+        en: "Allow all apps to intercept and remap F1–F12",
+        ja: "F1〜F12 の横取りと送信のため、すべてのアプリへの許可が必要")
+    } else {
+      axDesc = text(
+        zh: "用于拦截并发送 F1–F12 重映射按键",
+        en: "Required to intercept and remap F1–F12",
+        ja: "F1〜F12 の横取りと送信に必要")
+    }
     let (axRow, axStatus, axBtn) = makeRow(
-      title: text(zh: "辅助功能 (Accessibility)", en: "Accessibility", ja: "アクセシビリティ"),
-      desc: text(zh: "用于拦截并发送 F1–F12 重映射按键", en: "Required to intercept and remap F1–F12", ja: "F1〜F12 の横取りと送信に必要"),
+      title: accessibilityPermissionTitle(),
+      desc: axDesc,
       buttonTitle: text(zh: "打开设置…", en: "Open Settings…", ja: "設定を開く…"),
       action: #selector(openAccessibilitySettings))
     axStatusLabel = axStatus
@@ -1222,11 +1284,8 @@ final class PermissionWindowController: NSObject, NSWindowDelegate {
   }
 
   @objc private func openAccessibilitySettings() {
-    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-    _ = AXIsProcessTrustedWithOptions(options)
-    if let url = URL(
-      string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-    {
+    _ = isAllAppsAccessibilityTrusted(prompt: true)
+    if let url = accessibilitySettingsURL() {
       NSWorkspace.shared.open(url)
     }
   }
@@ -1241,7 +1300,7 @@ final class PermissionWindowController: NSObject, NSWindowDelegate {
   }
 
   private func refreshStatus() {
-    let axGranted = AXIsProcessTrusted()
+    let axGranted = isAllAppsAccessibilityTrusted()
     let listenGranted = CGPreflightListenEventAccess()
 
     if axGranted && eventTap == nil {
@@ -1328,13 +1387,12 @@ DistributedNotificationCenter.default().addObserver(
 // ログイン直後は他社の入力メソッドがまだ登録されていないことがあるので、少し後にもう一度読む
 DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(60)) { reloadJISTargets() }
 
-if AXIsProcessTrusted() {
+if isAllAppsAccessibilityTrusted() {
   watch()
 } else {
-  let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-  _ = AXIsProcessTrustedWithOptions(options)
+  _ = isAllAppsAccessibilityTrusted(prompt: true)
   Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
-    if AXIsProcessTrusted() {
+    if isAllAppsAccessibilityTrusted() {
       timer.invalidate()
       watch()
     }
