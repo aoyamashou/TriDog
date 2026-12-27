@@ -30,13 +30,12 @@ With Homebrew ([personal tap](https://github.com/aoyamashou/homebrew-tap)):
 brew install --cask aoyamashou/tap/tridog
 ```
 
-Since Homebrew 6, third-party taps require trust; installing by the full name above trusts only this item ([Tap Trust](https://docs.brew.sh/Tap-Trust)). The app is self-signed and not notarized: if macOS blocks the first launch, click **Open Anyway** under **System Settings → Privacy & Security**, then follow step 3 below.
+Since Homebrew 6, third-party taps require trust; installing by the full name above trusts only this item ([Tap Trust](https://docs.brew.sh/Tap-Trust)). The app is signed with a Developer ID and notarized by Apple, so it opens directly; then follow step 3 below.
 
 Or install manually:
 
 1. Download the latest `TriDog-x.x.x.zip` from [Releases](https://github.com/aoyamashou/TriDog/releases), unzip it, and move `TriDog.app` to Applications.
-2. This is a hobby project and is not notarized by Apple, so macOS may block it on first launch. Right-click it and choose **Open**.
-   If it still won't open (for example, macOS says it is "damaged"), run this in Terminal to remove the quarantine flag, then open it again:
+2. The app is notarized by Apple, so double-clicking is enough. If it still won't open (for example, macOS says it is "damaged"), run this in Terminal to remove the quarantine flag, then open it again:
 
    ```bash
    xattr -dr com.apple.quarantine /Applications/TriDog.app
