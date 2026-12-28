@@ -8,13 +8,13 @@
 
 A tiny macOS menu bar app: **tap a modifier key to jump straight to a specific input method**. Made for people who type in Chinese, Japanese and English and are tired of cycling with ⌃Space.
 
-> **Scope:** modifier-tap switching is designed for US-layout keyboards. On JIS (Japanese) keyboards, the 英数 / かな keys next to the space bar can also be set to switch to any input method (since 0.10.0, see **Menu**).
+> **Scope:** modifier-tap switching is designed for US-layout keyboards. On JIS (Japanese) keyboards, the 英数 / かな keys next to the space bar can also be set to switch to any input method (since 0.10.0, see **Menu & Settings**).
 
 | Tap | Switches to |
 |---|---|
-| Left ⌘ | A Chinese input method, **your choice from the menu** (default: Qingg / 清歌输入法, or the first available one if Qingg isn't installed) |
+| Left ⌘ | A Chinese input method, **your choice in Settings** (default: Qingg / 清歌输入法, or the first available one if Qingg isn't installed) |
 | Right ⌘ | Japanese (Romaji) |
-| Right ⇧ or Left ⇧ | English (ABC). **Choose Left ⇧ or Right ⇧ in the menu** (default: Right ⇧) |
+| Right ⇧ or Left ⇧ | English (ABC). **Choose Left ⇧ or Right ⇧ in Settings** (default: Right ⇧) |
 
 Only a clean tap counts: press and release with nothing in between. ⌘C, ⌘-click and typing capitals with Shift never trigger a switch.
 
@@ -41,24 +41,36 @@ Or install manually:
    xattr -dr com.apple.quarantine /Applications/TriDog.app
    ```
 
-3. Allow TriDog under **System Settings → Privacy & Security → Accessibility** (you are prompted on first launch). Without it, neither switching nor key mapping works. If **Permission Check…** in the menu shows Input Monitoring as missing, allow that too.
+3. Allow TriDog under **System Settings → Privacy & Security → Accessibility** (you are prompted on first launch). Without it, neither switching nor key mapping works. If **Permission Check** in Settings shows Input Monitoring as missing, allow that too.
 
 Requires an Apple Silicon Mac running macOS 13 or later.
 
-## Menu
+## Menu & Settings
 
-Click the ♻ icon in the menu bar:
+Click the ♻ icon in the menu bar. The menu only contains:
 
-- **Refocus after switching** (off by default): only takes effect when TriDog falls back to the old switching method (see **How it works** below), so you normally don't need it. With this on, focus leaves the window for about 30 ms and comes back; open menus, popovers and floating windows such as Raycast or Tinycast may close.
-- **Launch at Login** (off by default): starts TriDog automatically when you log in. Move the app to Applications before turning this on. If macOS asks for approval, TriDog opens **System Settings → General → Login Items** for you.
-- **Hide Menu Bar Icon**: removes the icon from the menu bar while TriDog keeps running in the background. To bring it back, launch TriDog again (from Applications or Launchpad). A manual launch always shows the icon. When TriDog starts automatically at login it tries to stay hidden, but that depends on macOS identifying the launch as a login item and may not work every time. If the icon reappears after login, just choose Hide Menu Bar Icon again. To quit while the icon is hidden, end TriDog in Activity Monitor.
-- **Write Diagnostic Log** (off by default): records each switch to `~/Library/Logs/TriDog.log` (only input source IDs and the frontmost app's ID, never what you type). When on, the menu also shows **Mark: Input Just Went Wrong** and **Show Log in Finder**. Click the mark the moment a problem happens so it can be matched against the log.
-- **Left ⌘ switches to**: choose from your enabled input methods. English keyboard layouts like ABC and Apple's Japanese input method are not listed.
-- **Key for English (ABC)**: Left ⇧ or Right ⇧.
-- **JIS 英数 Key Switches To / JIS かな Key Switches To**: choose **Don't Override (system default)**, ABC, Japanese, or any enabled input method. Combinations with ⌘⌃⌥⇧ are never taken over. On some external JIS keyboards (e.g. Logitech MX Mechanical in Mac mode), the カタカナ/ひらがな/ローマ字 key right of かな sends nothing, so it can't be used. Contributed by [@hakupao](https://github.com/hakupao).
-- **About / Quit**
+- **⚠️ Permission warning**: if Accessibility (called System & App Protection Override from macOS 27.3) or Input Monitoring is missing, a warning and shortcuts appear at the top.
+- **Settings…**: opens the settings panel, which holds everything else (below).
+- **Launch at Login** (off by default): starts TriDog when you log in. Move the app to Applications first. If macOS asks for approval, TriDog opens **System Settings → General → Login Items**.
+- **Hide Protection Override Live Activity** (macOS 27.3+ only, off by default): see below.
+- **Hide Menu Bar Icon**: removes the icon while TriDog keeps running. To bring it back, launch TriDog again. A manual launch always shows the icon; at login TriDog tries to stay hidden, but that depends on macOS identifying the launch as a login item. To quit while hidden, end TriDog in Activity Monitor.
+- **Quit**
 
-Menu labels follow your system language (Chinese, Japanese, or English).
+### Settings panel
+
+- **Keys & Permissions**: Key Mapping (F1–F12) and Permission Check.
+- **Input Switching**: **Left ⌘ / Right ⌘ switches to** (any enabled input method; Right ⌘ defaults to Japanese), **Key for English (ABC)** (Left or Right ⇧), and **Refocus After Switching** (off by default; normally unnecessary since 0.9.2 — hover or click the "?" for details).
+- **JIS Keyboard Only**: choose what the 英数 and かな keys switch to: **Don't Override (system default)**, ABC, Japanese, or any enabled input method. Combinations with ⌘⌃⌥⇧ are never taken over. On some external JIS keyboards (e.g. Logitech MX Mechanical in Mac mode) the カタカナ/ひらがな/ローマ字 key sends nothing. Contributed by [@hakupao](https://github.com/hakupao).
+- **System**: Hide Protection Override Live Activity (same switch as in the menu).
+- **Diagnostics**: **Write Diagnostic Log** (off by default) records each switch to `~/Library/Logs/TriDog.log` (only input source IDs and the frontmost app's ID, never what you type) and shows **Mark** and **Show Log in Finder** buttons.
+
+### Hide Protection Override Live Activity (macOS 27.3+)
+
+From macOS 27.3, apps granted System & App Protection Override show a Live Activity and leave a persistent menu bar icon. With this switch on, TriDog opts those apps out of Live Activities and sets the matching Control Center menu bar item to hidden. The first time, you pick two files in file panels (no Full Disk Access needed). Turning the switch off restores the defaults.
+
+It relies on non-public system interfaces and may break after macOS updates. The approach follows [syscl/NoLive](https://github.com/syscl/NoLive) (GPL-3.0); TriDog's implementation is an independent rewrite and uses none of its code.
+
+Labels follow your system language (Chinese, Japanese, or English).
 
 ## How it works: why you got English, and the fix
 

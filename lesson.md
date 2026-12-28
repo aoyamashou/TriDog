@@ -28,3 +28,15 @@
 - 原因：系统先全局确定新输入源、后通知前台应用，输入法 activate 后 1–3ms 即被 deactivate
 - 正确做法：向键盘焦点进程的 `com.apple.tsm.portname` 端口发消息 ID 7（见 `selectViaTSMPort`），失败再回退 TIS
 - 来源 Agent：Claude Code
+## [2026-12-28] AppKit 设置面板布局：NSBox 撑不开高度、约束需先入同一视图树
+- 类型：踩坑
+- 现象：设置窗口点开后不显示（菜单动作里抛异常被 AppKit 吞掉，只在 `log show` 里能看到）；改好后卡片内容重叠、窗口高度偏小
+- 原因：①`widthAnchor.constraint(equalTo:)` 在两个视图还没进同一父视图时激活会抛 NSGenericException；②NSBox 的 contentView 不参与 fittingSize
+- 正确做法：先组装视图再激活约束；卡片用自定义 NSView（`CardView`）并把内容用约束贴边。菜单动作里“没反应”时先查 `/usr/bin/log show --predicate 'process == "TriDog"' | grep Exception`
+- 来源 Agent：Claude Code
+## [2026-12-28] 菜单栏图标太多时 TriDog 图标会被挤到刘海后面，自动化点不到
+- 类型：踩坑
+- 现象：System Events 报 `menu bar 1` 无效索引；屏幕上看不到 TriDog 图标
+- 原因：菜单栏第三方图标过多，新启动的图标被挤出可视区
+- 正确做法：验证设置窗口时，用 scratchpad 里的临时副本（启动 1 秒后调用 `SettingsWindowController.shared.show()`），不要改仓库代码
+- 来源 Agent：Claude Code

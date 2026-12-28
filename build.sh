@@ -13,7 +13,7 @@ cp "${DIR}/Resources/AppIcon.icns" "${APP}/Contents/Resources/AppIcon.icns"
 
 # -Osize: サイズ優先の最適化 / dead_strip: 未使用コードを除去 / strip: シンボルを除去
 swiftc -Osize -target arm64-apple-macos13 -Xlinker -dead_strip \
-  "${DIR}/Sources/main.swift" \
+  "${DIR}/Sources/main.swift" "${DIR}/Sources/LiveActivityHider.swift" "${DIR}/Sources/SettingsWindow.swift" \
   -o "${APP}/Contents/MacOS/TriDog"
 strip -x "${APP}/Contents/MacOS/TriDog"
 

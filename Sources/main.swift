@@ -32,6 +32,8 @@ let hideIconKey = "hideStatusIcon"
 let loggingKey = "loggingEnabled"
 /// 左 ⌘ で切り替える入力ソースの ID。既定は清歌
 let leftCommandTargetKey = "leftCommandTarget"
+/// 右 ⌘ で切り替える入力ソースの ID。既定は日本語
+let rightCommandTargetKey = "rightCommandTarget"
 /// F1〜F12 のカスタムキーマッピング設定
 let fKeyMappingsKey = "fKeyMappings"
 /// CJKV 入力メソッドを TSM ポート経由で切り替えるか。既定はオン（`defaults write <bundle> useTSMPort -bool NO` で無効化）
@@ -93,6 +95,11 @@ var leftCommandTarget: String? {
   return methods.first?.id
 }
 
+/// 右 ⌘ の切り替え先。未設定なら日本語
+var rightCommandTarget: String {
+  defaults.string(forKey: rightCommandTargetKey) ?? japaneseID
+}
+
 /// メニューの表示言語。システムの優先言語が中国語・日本語ならそれ、他は英語
 let language: String = {
   let preferred = Locale.preferredLanguages.first ?? "en"
@@ -141,7 +148,7 @@ func reloadJISTargets() {
 func target(for keyCode: CGKeyCode) -> (id: String, cjkv: Bool)? {
   switch keyCode {
   case 55: return leftCommandTarget.map { ($0, true) }  // 左 ⌘ → 選んだ入力ソース（既定は清歌）
-  case 54: return (japaneseID, true)  // 右 ⌘ → 日本語
+  case 54: return (rightCommandTarget, true)  // 右 ⌘ → 選んだ入力ソース（既定は日本語）
   case abcShift: return (abcID, false)  // 左 or 右 ⇧ → ABC
   default: return nil
   }
@@ -591,40 +598,33 @@ func accessibilityPermissionTitle() -> String {
 
 // MARK: - メニュー
 
-/// メニューは開くたびに作り直す（入力ソースの追加・削除をその場で反映するため）。
-/// 選択肢はサブメニューにせず、見出しの下にインデントして並べる
+/// メニューバーのメニューは最小限（設定・ログイン時に起動・アイコンを隠す・終了）。その他の設定は設定パネルにある
 final class MenuHandler: NSObject, NSMenuDelegate {
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
 
     // 事件監視が始まっていない（補助機能・入力監視の許可が無効）と、キーの切り替え・リマップは動かない
     if eventTap == nil {
+      let warning: String
+      let openTitle: String
       if #available(macOS 27.3, *) {
-        addHeader(
-          to: menu,
-          text(
-            zh: "⚠️ 未获得「系统与 App 保护覆盖」（所有 App）权限，按键功能暂未生效",
-            en: "⚠️ System & App Protection Override (All Apps) not granted — key features are inactive",
-            ja: "⚠️ 「システムとアプリの保護のオーバーライド」（すべてのアプリ）が未許可のため、キー機能は無効です"))
-        addItem(
-          to: menu,
-          text(
-            zh: "打开「系统与 App 保护覆盖」设置…",
-            en: "Open System & App Protection Override…",
-            ja: "「システムとアプリの保護のオーバーライド」設定を開く…"),
-          #selector(openAccessibility), on: false)
+        warning = text(
+          zh: "⚠️ 未获得「系统与 App 保护覆盖」（所有 App）权限，按键功能暂未生效",
+          en: "⚠️ System & App Protection Override (All Apps) not granted — key features are inactive",
+          ja: "⚠️ 「システムとアプリの保護のオーバーライド」（すべてのアプリ）が未許可のため、キー機能は無効です")
+        openTitle = text(
+          zh: "打开「系统与 App 保护覆盖」设置…", en: "Open System & App Protection Override…",
+          ja: "「システムとアプリの保護のオーバーライド」設定を開く…")
       } else {
-        addHeader(
-          to: menu,
-          text(
-            zh: "⚠️ 未获得「辅助功能」权限，按键功能暂未生效",
-            en: "⚠️ Accessibility not granted — key features are inactive",
-            ja: "⚠️ 「アクセシビリティ」が未許可のため、キー機能は無効です"))
-        addItem(
-          to: menu,
-          text(zh: "打开「辅助功能」设置…", en: "Open Accessibility Settings…", ja: "「アクセシビリティ」設定を開く…"),
-          #selector(openAccessibility), on: false)
+        warning = text(
+          zh: "⚠️ 未获得「辅助功能」权限，按键功能暂未生效",
+          en: "⚠️ Accessibility not granted — key features are inactive",
+          ja: "⚠️ 「アクセシビリティ」が未許可のため、キー機能は無効です")
+        openTitle = text(zh: "打开「辅助功能」设置…", en: "Open Accessibility Settings…", ja: "「アクセシビリティ」設定を開く…")
       }
+      let header = menu.addItem(withTitle: warning, action: nil, keyEquivalent: "")
+      header.isEnabled = false
+      addItem(to: menu, openTitle, #selector(openAccessibility), on: false)
       addItem(
         to: menu,
         text(zh: "打开「输入监控」设置…", en: "Open Input Monitoring Settings…", ja: "「入力監視」の設定を開く…"),
@@ -632,28 +632,8 @@ final class MenuHandler: NSObject, NSMenuDelegate {
       menu.addItem(.separator())
     }
 
-    addItem(
-      to: menu,
-      text(
-        zh: "按键映射设置…",
-        en: "Key Mapping Settings…",
-        ja: "キーマッピング設定…"),
-      #selector(openKeyMappingSettings), on: false)
-    addItem(
-      to: menu,
-      text(
-        zh: "权限检查…",
-        en: "Permission Check…",
-        ja: "権限チェック…"),
-      #selector(openPermissionCheck), on: false)
+    addItem(to: menu, text(zh: "设置…", en: "Settings…", ja: "設定…"), #selector(openSettings), on: false)
     menu.addItem(.separator())
-
-    addItem(
-      to: menu, text(
-        zh: "切换后刷新焦点（修复中日韩输入法不生效）",
-        en: "Refocus After Switching (fixes CJK input not applying)",
-        ja: "切り替え後にフォーカスを更新（中日韓入力が反映されない問題の対策）"), #selector(toggleRefocus),
-      on: defaults.bool(forKey: refocusKey))
     // 状態は SMAppService が持つので UserDefaults には保存しない。未登録（既定）ならオフ
     addItem(
       to: menu, text(zh: "开机自动启动", en: "Launch at Login", ja: "ログイン時に起動"),
@@ -665,87 +645,38 @@ final class MenuHandler: NSObject, NSMenuDelegate {
         en: "Hide Menu Bar Icon (launch the app again to restore)",
         ja: "メニューバーのアイコンを隠す（もう一度起動すると再表示）"),
       #selector(hideStatusIcon), on: false)
-    addItem(
-      to: menu,
-      text(zh: "记录诊断日志", en: "Write Diagnostic Log", ja: "診断ログを記録"),
-      #selector(toggleLogging), on: defaults.bool(forKey: loggingKey))
-    if defaults.bool(forKey: loggingKey) {
+    if #available(macOS 27.3, *) {
       addItem(
         to: menu,
-        text(zh: "标记：刚才输入异常", en: "Mark: Input Just Went Wrong", ja: "印を付ける：今、入力がおかしい"),
-        #selector(markProblem), on: false, indented: true)
-      addItem(
-        to: menu, text(zh: "在访达中显示日志", en: "Show Log in Finder", ja: "ログを Finder で表示"),
-        #selector(revealLog), on: false, indented: true)
+        text(zh: "隐藏『保护覆盖』Live Activity", en: "Hide Protection Override Live Activity", ja: "『保護のオーバーライド』Live Activity を隠す"),
+        #selector(toggleHideLiveActivity), on: LiveActivityHider.shared.isEnabled)
     }
     menu.addItem(.separator())
-
-    addHeader(to: menu, text(zh: "左 ⌘ 切换到", en: "Left ⌘ Switches To", ja: "左 ⌘ の切り替え先"))
-    let methods = selectableInputMethods()
-    if methods.isEmpty {
-      addHeader(
-        to: menu,
-        text(zh: "（没有可选的输入法）", en: "(No input methods available)", ja: "（選べる入力ソースがありません）"),
-        indented: true)
-    }
-    let current = leftCommandTarget
-    for method in methods {
-      addItem(
-        to: menu, method.name, #selector(chooseLeftCommandTarget), on: method.id == current,
-        indented: true
-      ).representedObject = method.id
-    }
-    menu.addItem(.separator())
-
-    addHeader(
-      to: menu,
-      text(zh: "切换英文 (ABC) 的按键", en: "Key for English (ABC)", ja: "英語 (ABC) に切り替えるキー"))
-    let shifts = [
-      (text(zh: "左 ⇧", en: "Left ⇧", ja: "左 ⇧"), leftShift),
-      (text(zh: "右 ⇧", en: "Right ⇧", ja: "右 ⇧"), rightShift),
-    ]
-    for (title, keyCode) in shifts {
-      addItem(to: menu, title, #selector(chooseShift), on: abcShift == keyCode, indented: true).tag =
-        Int(keyCode)
-    }
-    menu.addItem(.separator())
-
-    // JIS キーボードの 英数・かな。既定は「接管しない」（システムの動作のまま）
-    reloadJISTargets()
-    var choices: [(id: String?, name: String)] = [
-      (nil, text(zh: "不接管（系统默认）", en: "Don't Override (system default)", ja: "変更しない（システムの既定）")),
-      (abcID, text(zh: "英文 (ABC)", en: "English (ABC)", ja: "英語 (ABC)")),
-    ]
-    if isSelectable(japaneseID) {
-      choices.append((japaneseID, text(zh: "日语", en: "Japanese", ja: "日本語")))
-    }
-    choices += methods.map { ($0.id, $0.name) }
-    let jisKeys = [
-      (eisu, text(zh: "JIS「英数」键切换到", en: "JIS 英数 Key Switches To", ja: "JIS「英数」キーの切り替え先")),
-      (kana, text(zh: "JIS「かな」键切换到", en: "JIS かな Key Switches To", ja: "JIS「かな」キーの切り替え先")),
-    ]
-    for (keyCode, header) in jisKeys {
-      addHeader(to: menu, header)
-      for choice in choices {
-        let item = addItem(
-          to: menu, choice.name, #selector(chooseJISTarget), on: jisTargets[keyCode] == choice.id,
-          indented: true)
-        item.tag = Int(keyCode)
-        item.representedObject = choice.id
-      }
-    }
-    menu.addItem(.separator())
-
-    addItem(
-      to: menu, text(zh: "关于 三语狗输入快切", en: "About TriDog", ja: "TriDog について"),
-      #selector(showAbout), on: false)
     menu.addItem(
       withTitle: text(zh: "退出", en: "Quit", ja: "終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
   }
 
+  @objc func toggleHideLiveActivity() {
+    LiveActivityHider.shared.toggle()
+  }
+
+  @objc func openAccessibility() {
+    if let url = accessibilitySettingsURL() { NSWorkspace.shared.open(url) }
+  }
+
+  @objc func openInputMonitoring() {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+      NSWorkspace.shared.open(url)
+    }
+  }
+
+  @objc func openSettings() {
+    SettingsWindowController.shared.show()
+  }
+
   @objc func showAbout() {
     let credits = NSMutableAttributedString(
-      string: "\(homepage)\n\nBased on ⌘英かな by iMasanari · MIT License",
+      string: "\(homepage)\n\nBased on ⌘英かな by iMasanari · MIT License\nHide Live Activity: inspired by syscl/NoLive",
       attributes: [
         .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
         .foregroundColor: NSColor.secondaryLabelColor,
@@ -773,59 +704,6 @@ final class MenuHandler: NSObject, NSMenuDelegate {
     return item
   }
 
-  private func addHeader(to menu: NSMenu, _ title: String, indented: Bool = false) {
-    let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-    item.isEnabled = false
-    item.indentationLevel = indented ? 1 : 0
-  }
-
-  @objc func toggleRefocus() {
-    defaults.set(!defaults.bool(forKey: refocusKey), forKey: refocusKey)
-  }
-
-  @objc func openAccessibility() {
-    if let url = accessibilitySettingsURL() {
-      NSWorkspace.shared.open(url)
-    }
-  }
-
-  @objc func openInputMonitoring() {
-    if let url = URL(
-      string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
-    {
-      NSWorkspace.shared.open(url)
-    }
-  }
-
-  @objc func openKeyMappingSettings() {
-    KeyMappingWindowController.shared.show()
-  }
-
-  @objc func openPermissionCheck() {
-    PermissionWindowController.shared.show()
-  }
-
-  @objc func toggleLogging() {
-    let enabled = !defaults.bool(forKey: loggingKey)
-    if enabled {
-      defaults.set(true, forKey: loggingKey)
-      let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-      log("=== logging on, TriDog \(v), macOS \(ProcessInfo.processInfo.operatingSystemVersionString) ===")
-    } else {
-      log("=== logging off ===")
-      defaults.set(false, forKey: loggingKey)
-    }
-  }
-
-  /// 異常に気付いた瞬間に押す。直前のログと照らし合わせるための目印
-  @objc func markProblem() {
-    log("!!! MARK: input wrong. current=\(currentSourceDescription()) frontmost=\(frontmostDescription())", force: true)
-  }
-
-  @objc func revealLog() {
-    NSWorkspace.shared.activateFileViewerSelecting([logURL])
-  }
-
   @objc func hideStatusIcon() {
     defaults.set(true, forKey: hideIconKey)
     statusItem.isVisible = false
@@ -848,20 +726,6 @@ final class MenuHandler: NSObject, NSMenuDelegate {
     }
   }
 
-  @objc func chooseLeftCommandTarget(_ sender: NSMenuItem) {
-    defaults.set(sender.representedObject as? String, forKey: leftCommandTargetKey)
-  }
-
-  @objc func chooseShift(_ sender: NSMenuItem) {
-    defaults.set(sender.tag, forKey: abcShiftKey)
-  }
-
-  @objc func chooseJISTarget(_ sender: NSMenuItem) {
-    let keyCode = CGKeyCode(sender.tag)
-    defaults.set(sender.representedObject as? String, forKey: jisTargetKey(keyCode))
-    reloadJISTargets()
-    log("jis targets: \(jisTargets.map { "\($0.key)=\($0.value)" }.sorted())")
-  }
 }
 
 // MARK: - キー表記・設定ウィンドウ
@@ -1377,6 +1241,8 @@ if defaults.bool(forKey: hideIconKey), launchedAsLoginItem {
   defaults.set(false, forKey: hideIconKey)
   statusItem.isVisible = true
 }
+
+if #available(macOS 27.3, *) { LiveActivityHider.shared.startIfEnabled() }
 
 reloadJISTargets()
 // 入力ソースの追加・削除に追従する（削除された入力ソースへの割り当てでキーを飲み込み続けないように）
