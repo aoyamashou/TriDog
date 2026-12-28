@@ -8,19 +8,22 @@
 
 一个 macOS 菜单栏小工具：**单击修饰键，直接切换到指定输入法**。适合同时使用中文、日语、英语三种输入法的人，不用再反复按 ⌃Space 轮换。
 
-> **适用范围：** 修饰键单击切换面向 US 配列键盘设计。JIS 配列（日式布局）键盘还可以把空格两边的「英数」「かな」键改成切换到任意输入法（0.10.0 起，见「菜单与设置」）。
+## 功能
+
+- **单击修饰键，直接切换输入法**：左 ⌘、右 ⌘、左右 ⇧ 各对应一个输入法，不用再按 ⌃Space 轮换（见下表）。
+- **不再「切到中文却打出英文」**：0.9.2 起，TriDog 让前台应用自己切换输入法，解决了这个 macOS 老问题。原理见「技术原理」。
+- **F1–F12 / Home / End / PageUp / PageDown 自定义映射**：把这些键映射成任意按键组合（如 ⌘C、⇧⌘4）。只在单独按下（可带 Fn）时触发，按住 ⌘⌥⌃⇧ 时保持原样。
+- **JIS 键盘**：空格两边的「英数」「かな」键可切换到任意输入法（0.10.0 起）。
+- **隐藏「保护覆盖」Live Activity**：macOS 27.3+ 可选，隐藏菜单栏里的 Live Activity 和常驻图标。
+- 缺权限时给出提示、开机自动启动、可隐藏菜单栏图标、可记录诊断日志。
 
 | 单击 | 切换到 |
 |---|---|
 | 左 ⌘ | 中文输入法，**可在设置中自己选择**（默认清歌输入法；没装清歌时自动用列表里的第一个） |
-| 右 ⌘ | 日语（罗马字输入） |
+| 右 ⌘ | 日语（罗马字输入），**可在设置中自己选择** |
 | 右 ⇧ 或 左 ⇧ | 英语 ABC，**可在设置中自己选择用左 ⇧ 还是右 ⇧**（默认右 ⇧） |
 
-只有「按下后什么都没做就松开」才算单击。⌘C、⌘ 加鼠标点击、用 Shift 输入大写字母都不会触发切换。
-
-## 0.9.2：切到中文输入法后仍打出英文的问题，解决了
-
-菜单栏已经显示中文输入法，打出来的却是英文——这个 macOS 老问题从 0.9.2 起在 TriDog 里解决了。TriDog 现在让当前应用自己切换输入法，不再从后台强行切换。原理见下方「技术原理」。
+只有「按下后什么都没做就松开」才算单击。⌘C、⌘ 加鼠标点击、用 Shift 输入大写字母都不会触发切换。修饰键单击切换面向 US 配列键盘设计。
 
 ## 下载与安装
 
@@ -69,7 +72,7 @@ Homebrew 6 起第三方 tap 需要信任，用上面的完整名安装时只信�
 - **系统**：隐藏「保护覆盖」Live Activity（同菜单里的开关）。
 - **诊断**：**记录诊断日志**（默认关闭）。打开后，每次切换的情况会记录到 `~/Library/Logs/TriDog.log`（只记录输入源和前台应用的 ID，不记录你输入的内容），并出现「标记：刚才输入异常」和「在访达中显示日志」按钮。
 
-### 隐藏「保护覆盖」Live Activity（macOS 27.3+）
+## 隐藏「保护覆盖」Live Activity（macOS 27.3+）
 
 macOS 27.3 起，被授予「系统与 App 保护覆盖」的 App 会在菜单栏显示 Live Activity，并留下一个常驻的菜单栏图标。打开这个开关后，TriDog 会把它们隐藏：通过系统的偏好设置把相关 App 标记为不显示 Live Activity，并把 Control Center 里对应的菜单栏项设为不显示。首次开启需要在弹出的两个文件选择面板里各选一次对应的文件（不需要「完全磁盘访问」）。关闭开关会恢复系统默认。
 
@@ -130,7 +133,7 @@ TSM port (message 7)  :  TriDog ──▶ focused app ──▶ app switches ─
 
 ## 键位不合习惯？
 
-如果这套键位不符合你的习惯（比如想用别的键，或者想切到别的输入法），请自行克隆本仓库，让你的 AI agent（如 Claude Code）去改。所有逻辑都在一个文件 `Sources/main.swift` 里，改起来很简单：
+如果这套键位不符合你的习惯（比如想用别的键，或者想切到别的输入法），请自行克隆本仓库，让你的 AI agent（如 Claude Code）去改。主要逻辑在 `Sources/main.swift`（设置面板在 `Sources/SettingsWindow.swift`，Live Activity 隐藏在 `Sources/LiveActivityHider.swift`），改起来很简单：
 
 ```bash
 git clone https://github.com/aoyamashou/TriDog.git
@@ -159,3 +162,6 @@ open build/TriDog.app
 ## 致谢与许可
 
 基于 iMasanari 的 [⌘英かな](https://github.com/iMasanari/cmd-eikana)（及 [dominion525 的 Apple Silicon 分支](https://github.com/dominion525/cmd-eikana)）改造。采用与上游一致的 [MIT License](LICENSE)。
+
+- JIS 键盘「英数」「かな」自定义功能：[@hakupao](https://github.com/hakupao)（PR #1）。
+- 「隐藏保护覆盖 Live Activity」的原理参考了 [syscl/NoLive](https://github.com/syscl/NoLive)（GPL-3.0），TriDog 的实现为独立重写。
